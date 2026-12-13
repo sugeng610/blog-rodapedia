@@ -6,6 +6,8 @@ const SITE = "https://blog.rodapedia.com";
 const INDUK = "https://rodapedia.com";
 const NAMA = "Blog Rodapedia";
 const SLOGAN = "Panduan membeli dan merawat kendaraan";
+const KATEGORI = ["Motor", "Mobil", "Sparepart", "Perawatan", "Tips Beli"];
+const slugKat = k => "kategori-" + k.toLowerCase().replace(/\s+/g, "-");
 
 const esc = s => String(s).replace(/&(?!#?\w+;)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -27,7 +29,7 @@ function bersihkan(html) {
     });
 }
 
-function halaman({ judul, deskripsi, path, isi, jenis = "website", index = true }) {
+function halaman({ judul, deskripsi, path, isi, jenis = "website", index = true, judulTab, remah }) {
   const url = SITE + path;
   const data = { "@context": "https://schema.org", "@type": jenis === "article" ? "Article" : "WebPage",
     headline: judul, description: deskripsi, url, publisher: { "@type": "Organization", name: "Rodapedia", url: INDUK } };
@@ -36,7 +38,7 @@ function halaman({ judul, deskripsi, path, isi, jenis = "website", index = true 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(judul)}</title>
+<title>${esc(judulTab || judul)}</title>
 <meta name="description" content="${esc(deskripsi)}">
 ${index ? `<link rel="canonical" href="${url}">` : '<meta name="robots" content="noindex">'}
 <meta property="og:title" content="${esc(judul)}">
@@ -46,6 +48,8 @@ ${index ? `<link rel="canonical" href="${url}">` : '<meta name="robots" content=
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
 <script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
+${remah ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "BreadcrumbList",
+  itemListElement: [["Beranda", "/"], ...remah].map(([name, u], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + u })) }).replace(/</g, "\\u003c")}</script>` : ""}
 </head>
 <body>
 <header><div class="wrap">
@@ -75,16 +79,36 @@ for (const f of readdirSync("artikel").filter(f => /^[a-z0-9-]+\.html$/.test(f))
     || /<p>([\s\S]*?)<\/p>/i.exec(isi)?.[1]).slice(0, 160);
   const slug = f.replace(".html", "");
   const nomor = Number(/\d+/.exec(slug)?.[0] || 0);
-  daftar.push({ slug, judul, deskripsi, nomor });
-  writeFileSync(`public/${f}`, halaman({ judul, deskripsi, path: "/" + slug, jenis: "article",
-    isi: `<article><h1>${esc(judul)}</h1>\n${isi}</article>` }));
+  const tulis = teks(/<meta\s+name=["']kategori["']\s+content=["']([^"']*)/i.exec(mentah)?.[1]).toLowerCase();
+  // Kategori dari Gemini; kalau kosong atau asing, ditebak dari judul
+  const kategori = KATEGORI.find(k => k.toLowerCase() === tulis)
+    || (/beli|bekas|harga|kredit/i.test(judul) ? "Tips Beli" : /sparepart|aki|ban\b|oli|busi|kampas/i.test(judul) ? "Sparepart"
+    : /motor/i.test(judul) ? "Motor" : /mobil/i.test(judul) ? "Mobil" : "Perawatan");
+  const judulTab = teks(/<title>([\s\S]*?)<\/title>/i.exec(mentah)?.[1]) || judul;
+  daftar.push({ f, slug, judul, judulTab, deskripsi, nomor, kategori, isi });
 }
 daftar.sort((a, b) => b.nomor - a.nomor);
 
-const kartu = daftar.map(a => `<li><a href="/${a.slug}"><h2>${esc(a.judul)}</h2><p>${esc(a.deskripsi)}</p></a></li>`).join("\n");
+for (const a of daftar) {
+  const lain = daftar.filter(x => x !== a && x.kategori === a.kategori).slice(0, 4);
+  writeFileSync(`public/${a.f}`, halaman({ judul: a.judul, judulTab: a.judulTab, deskripsi: a.deskripsi, path: "/" + a.slug, jenis: "article",
+    remah: [[a.kategori, "/" + slugKat(a.kategori)], [a.judul, "/" + a.slug]],
+    isi: `<p class="remah"><a href="/">Beranda</a> / <a href="/${slugKat(a.kategori)}">${a.kategori}</a></p>
+<article><h1>${esc(a.judul)}</h1>\n${a.isi}</article>` +
+      (lain.length ? `\n<section><h2>Baca juga</h2><ul>${lain.map(x => `<li><a href="/${x.slug}">${esc(x.judul)}</a></li>`).join("")}</ul></section>` : "") }));
+}
+
+const kartu = l => `<ul class="daftar">\n${l.map(a => `<li><a href="/${a.slug}"><h2>${esc(a.judul)}</h2><p>${esc(a.deskripsi)}</p></a></li>`).join("\n")}\n</ul>`;
+const terisi = KATEGORI.filter(k => daftar.some(a => a.kategori === k));
+const menu = terisi.length ? `<p class="kategori">${terisi.map(k => `<a href="/${slugKat(k)}">${k}</a>`).join("")}</p>` : "";
+for (const k of terisi) {
+  writeFileSync(`public/${slugKat(k)}.html`, halaman({ judul: `Artikel ${k}`, path: "/" + slugKat(k), remah: [[k, "/" + slugKat(k)]],
+    deskripsi: `Kumpulan panduan ${k.toLowerCase()} dari Blog Rodapedia untuk pemilik kendaraan di Indonesia.`,
+    isi: `<h1>Artikel ${k}</h1>\n${menu}\n${kartu(daftar.filter(a => a.kategori === k))}` }));
+}
 writeFileSync("public/index.html", halaman({ judul: `${NAMA}: ${SLOGAN}`,
   deskripsi: "Panduan praktis membeli, merawat, dan menjual motor, mobil, serta sparepart untuk pemilik kendaraan di Indonesia.",
-  path: "/", isi: `<h1>${SLOGAN}</h1>\n${daftar.length ? `<ul class="daftar">\n${kartu}\n</ul>` : "<p>Artikel pertama segera terbit.</p>"}` }));
+  path: "/", isi: `<h1>${SLOGAN}</h1>\n${menu}\n${daftar.length ? kartu(daftar) : "<p>Artikel pertama segera terbit.</p>"}` }));
 
 writeFileSync("public/tentang.html", halaman({ judul: `Tentang ${NAMA}`, path: "/tentang",
   deskripsi: "Tentang Blog Rodapedia dan cara artikelnya dibuat.",
@@ -97,7 +121,7 @@ writeFileSync("public/privasi.html", halaman({ judul: `Kebijakan Privasi ${NAMA}
 writeFileSync("public/404.html", halaman({ judul: "Halaman tidak ditemukan", path: "/404", index: false,
   deskripsi: "Halaman tidak ditemukan.", isi: `<h1>Halaman tidak ditemukan</h1><p><a href="/">Kembali ke daftar artikel</a></p>` }));
 
-const urls = ["/", "/tentang", "/privasi", ...daftar.map(a => "/" + a.slug)];
+const urls = ["/", "/tentang", "/privasi", ...terisi.map(k => "/" + slugKat(k)), ...daftar.map(a => "/" + a.slug)];
 writeFileSync("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map(u => `<url><loc>${SITE}${u}</loc></url>`).join("\n")}\n</urlset>\n`);
 writeFileSync("public/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
 console.log(`Selesai: ${daftar.length} artikel.`);
