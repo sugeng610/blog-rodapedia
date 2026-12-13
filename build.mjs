@@ -43,12 +43,13 @@ ${index ? `<link rel="canonical" href="${url}">` : '<meta name="robots" content=
 <meta property="og:description" content="${esc(deskripsi)}">
 <meta property="og:type" content="${jenis}">
 <meta property="og:url" content="${url}">
+<link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
 <script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
 </head>
 <body>
 <header><div class="wrap">
-<a class="logo" href="/">${NAMA}</a>
+<a class="logo" href="/"><img src="/logo.png" alt="${NAMA}" height="32"></a>
 <nav><a href="/">Artikel</a><a href="/tentang">Tentang</a><a href="${INDUK}">Jual Beli</a></nav>
 </div></header>
 <main class="wrap">
