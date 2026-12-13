@@ -89,12 +89,64 @@ for (const f of readdirSync("artikel").filter(f => /^[a-z0-9-]+\.html$/.test(f))
 }
 daftar.sort((a, b) => b.nomor - a.nomor);
 
+// Link internal otomatis: hanya ke artikel yang benar-benar ada
+const UMUM = new Set(("cara tips panduan jitu mudah memilih pilih mengecek cek periksa merawat perawatan mengatasi mengenal kondisi " +
+  "sebelum setelah saat ketika agar untuk yang dan atau di ke dari pada dengan berkualitas terbaik benar aman perjalanan jauh musim apa " +
+  "kapan kenapa mengapa bagaimana anda tanda ciri penyebab harus perlu bisa").split(" "));
+function frasa(a) {
+  const hasil = [];
+  let deret = [];
+  for (const kata of [...a.slug.split("-"), ""]) {
+    if (kata && !UMUM.has(kata) && !/^\d+$/.test(kata) && kata !== "artikel") { deret.push(kata); continue; }
+    for (let n = deret.length; n >= 2; n--)
+      for (let i = 0; i + n <= deret.length; i++) hasil.push(deret.slice(i, i + n).join(" "));
+    deret = [];
+  }
+  return hasil.sort((x, y) => y.length - x.length);
+}
+const kataJudul = a => new Set(a.judul.toLowerCase().split(/[^a-z0-9]+/).filter(k => k.length > 2 && !UMUM.has(k)));
+function terkait(a) {
+  const k = kataJudul(a);
+  const nilai = x => (x.kategori === a.kategori ? 2 : 0) + [...kataJudul(x)].filter(w => k.has(w)).length;
+  return daftar.filter(x => x !== a).sort((x, y) => nilai(y) - nilai(x)).slice(0, 4);
+}
+function sisipkanLink(isi, a, calon) {
+  const bagian = isi.split(/(<[^>]+>)/);
+  let jumlah = 0;
+  for (const x of calon) {
+    if (jumlah >= 3) break;
+    cari: for (const f of frasa(x)) {
+      const pola = new RegExp(`\\b${f.replace(/ /g, "\\s+")}\\b`, "i");
+      let diParagraf = 0, diLink = 0;
+      for (let i = 0; i < bagian.length; i++) {
+        const s = bagian[i];
+        if (/^<(p|li)>$/.test(s)) diParagraf++;
+        else if (/^<\/(p|li)>$/.test(s)) diParagraf--;
+        else if (/^<a[ >]/.test(s)) diLink++;
+        else if (s === "</a>") diLink--;
+        else if (i % 2 === 0 && diParagraf > 0 && !diLink && pola.test(s)) {
+          const m = pola.exec(s);
+          bagian.splice(i, 1, s.slice(0, m.index), `<a href="/${x.slug}">`, m[0], "</a>", s.slice(m.index + m[0].length));
+          jumlah++;
+          break cari;
+        }
+      }
+    }
+  }
+  return bagian.join("");
+}
+
 for (const a of daftar) {
-  const lain = daftar.filter(x => x !== a && x.kategori === a.kategori).slice(0, 4);
+  const lain = terkait(a);
+  let isiArtikel = sisipkanLink(a.isi, a, lain);
+  // Satu "Baca juga" di tengah artikel, sebelum subjudul kedua
+  const posisi = [...isiArtikel.matchAll(/<h2>/g)][1]?.index;
+  if (lain.length && posisi !== undefined)
+    isiArtikel = isiArtikel.slice(0, posisi) + `<p class="sisip">Baca juga: <a href="/${lain[0].slug}">${esc(lain[0].judul)}</a></p>\n` + isiArtikel.slice(posisi);
   writeFileSync(`public/${a.f}`, halaman({ judul: a.judul, judulTab: a.judulTab, deskripsi: a.deskripsi, path: "/" + a.slug, jenis: "article",
     remah: [[a.kategori, "/" + slugKat(a.kategori)], [a.judul, "/" + a.slug]],
     isi: `<p class="remah"><a href="/">Beranda</a> / <a href="/${slugKat(a.kategori)}">${a.kategori}</a></p>
-<article><h1>${esc(a.judul)}</h1>\n${a.isi}</article>` +
+<article><h1>${esc(a.judul)}</h1>\n${isiArtikel}</article>` +
       (lain.length ? `\n<section><h2>Baca juga</h2><ul>${lain.map(x => `<li><a href="/${x.slug}">${esc(x.judul)}</a></li>`).join("")}</ul></section>` : "") }));
 }
 
