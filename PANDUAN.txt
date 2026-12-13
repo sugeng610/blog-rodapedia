@@ -1,0 +1,29 @@
+PANDUAN MEMASANG BLOG.RODAPEDIA.COM
+
+A. GITHUB
+1. github.com > tombol + > New repository. Nama: blog-rodapedia. Pilih Private > Create.
+2. Klik "uploading an existing file".
+3. Ekstrak zip, buka foldernya, seret SEMUA isinya (bukan folder luarnya) ke halaman itu.
+4. Klik Commit changes.
+
+B. CLOUDFLARE
+5. dash.cloudflare.com > Workers & Pages > Create.
+6. Pilih sambungkan repository GitHub, lalu pilih blog-rodapedia.
+7. Nama proyek: blog-rodapedia
+   Build command : node build.mjs
+   Deploy command: npx wrangler deploy
+8. Klik Deploy, tunggu selesai.
+9. Buka proyek > Settings > Domains & Routes > Add > Custom domain: blog.rodapedia.com
+(Nama tombol bisa sedikit berbeda.)
+
+C. GOOGLE (sekali saja)
+10. search.google.com/search-console > tambahkan https://blog.rodapedia.com
+    > menu Sitemaps > isi: sitemap.xml
+
+D. MAKE (setelah web tayang)
+11. Modul GitHub membuat file, lokasi:  artikel/artikel-[nomor baris].html
+    (folder "artikel", BUKAN "public"). Isinya: teks dari Gemini.
+    Web menyusun halaman, daftar artikel, dan sitemap sendiri.
+
+E. TOMBOL DI RODAPEDIA.COM
+12. Tambahkan link "Blog" di rodapedia.com menuju https://blog.rodapedia.com
