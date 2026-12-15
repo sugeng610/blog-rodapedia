@@ -2,11 +2,49 @@
 // Dijalankan otomatis oleh Cloudflare setiap ada perubahan di GitHub.
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 
-const SITE = "https://blog.rodapedia.com";
+
+// ===== Pengaturan per situs (dikenali otomatis dari nama proyek di wrangler.toml) =====
+const SITUS = {
+  blog: {
+    nama: "Blog Rodapedia", label: "", slogan: "Panduan membeli dan merawat kendaraan",
+    kategori: ["Motor", "Mobil", "Sparepart", "Perawatan", "Tips Beli"], jenis: "panduan", umum: "",
+    deskripsi: "Panduan praktis membeli, merawat, dan menjual motor, mobil, serta sparepart untuk pemilik kendaraan di Indonesia.",
+    pendukung: "blog pendukung", diSini: "di blog ini", ini: "Blog ini",
+    peringatan: "Gunakan sebagai panduan umum. Untuk urusan rem, mesin, dan kelistrikan, periksakan kendaraan ke bengkel dan ikuti buku manual.",
+    tebak: j => /beli|bekas|harga|kredit/i.test(j) ? "Tips Beli" : /sparepart|aki|ban\b|oli|busi|kampas/i.test(j) ? "Sparepart"
+      : /motor/i.test(j) ? "Motor" : /mobil/i.test(j) ? "Mobil" : "Perawatan",
+  },
+  adumekanik: {
+    nama: "Adu Mekanik Rodapedia", label: "Adu Mekanik", slogan: "Bandingkan dulu, baru pilih",
+    kategori: ["Motor", "Mobil", "Sparepart", "Perawatan"], jenis: "perbandingan",
+    umum: " vs versus atau lebih mana perbandingan bandingkan",
+    deskripsi: "Perbandingan motor, mobil, sparepart, dan cara perawatan agar pemilik kendaraan di Indonesia bisa memilih dengan tepat.",
+    pendukung: "halaman perbandingan pendukung", diSini: "di sini", ini: "Situs ini",
+    peringatan: "Gunakan sebagai panduan umum. Untuk urusan rem, mesin, dan kelistrikan, periksakan kendaraan ke bengkel dan ikuti buku manual.",
+    tebak: j => /aki|ban\b|oli|busi|kampas|sparepart/i.test(j) ? "Sparepart"
+      : /motor/i.test(j) ? "Motor" : /mobil/i.test(j) ? "Mobil" : "Perawatan",
+  },
+  sejarah: {
+    nama: "Sejarah Rodapedia", label: "Sejarah", slogan: "Cerita di balik kendaraan kita",
+    kategori: ["Motor", "Mobil", "Merek", "Teknologi"], jenis: "cerita sejarah",
+    umum: " vs versus atau lebih mana perbandingan bandingkan sejarah asal usul awal mula perkembangan pertama dunia indonesia",
+    deskripsi: "Sejarah motor, mobil, merek, dan teknologi kendaraan di dunia dan Indonesia.",
+    pendukung: "halaman sejarah kendaraan pendukung", diSini: "di sini", ini: "Situs ini",
+    peringatan: "Tahun, nama, dan peristiwa bisa saja keliru, jadi cocokkan dengan sumber resmi sebelum mengutip.",
+    tebak: j => /motor|vespa|skuter/i.test(j) ? "Motor" : /mobil/i.test(j) ? "Mobil" : /merek|pabrik/i.test(j) ? "Merek" : "Teknologi",
+  },
+};
+const MENU = [["blog", "Blog"], ["adumekanik", "Adu Mekanik"], ["sejarah", "Sejarah"]];
+const proyek = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync("wrangler.toml", "utf8"))?.[1] || "";
+const KUNCI = Object.keys(SITUS).find(k => proyek.startsWith(k));
+if (!KUNCI) throw new Error(`Nama proyek "${proyek}" di wrangler.toml tidak dikenali. Harus diawali blog, adumekanik, atau sejarah.`);
+const C = SITUS[KUNCI];
+
+const SITE = `https://${KUNCI}.rodapedia.com`;
 const INDUK = "https://rodapedia.com";
-const NAMA = "Blog Rodapedia";
-const SLOGAN = "Panduan membeli dan merawat kendaraan";
-const KATEGORI = ["Motor", "Mobil", "Sparepart", "Perawatan", "Tips Beli"];
+const NAMA = C.nama;
+const SLOGAN = C.slogan;
+const KATEGORI = C.kategori;
 const slugKat = k => "kategori-" + k.toLowerCase().replace(/\s+/g, "-");
 
 const esc = s => String(s).replace(/&(?!#?\w+;)/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -23,7 +61,7 @@ function bersihkan(html) {
       if (tag === "a" && !tutup) {
         const href = /href\s*=\s*["']([^"']+)["']/i.exec(attr)?.[1] || "";
         // Link keluar hanya boleh ke rodapedia.com
-        return /^https:\/\/(www\.|blog\.)?rodapedia\.com(\/|$)/.test(href) ? `<a href="${esc(href)}">` : "<a>";
+        return /^https:\/\/(www\.|blog\.|adumekanik\.|sejarah\.)?rodapedia\.com(\/|$)/.test(href) ? `<a href="${esc(href)}">` : "<a>";
       }
       return `<${tutup}${tag}>`;
     });
@@ -47,14 +85,15 @@ ${index ? `<link rel="canonical" href="${url}">` : '<meta name="robots" content=
 <meta property="og:url" content="${url}">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
+<style>nav{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center}nav a{margin:0}nav a[aria-current]{color:#fbbf24;font-weight:700}@media(max-width:420px){nav{gap:2px 10px}nav a{font-size:.85rem}}</style>
 <script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
 ${remah ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "BreadcrumbList",
   itemListElement: [["Beranda", "/"], ...remah].map(([name, u], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + u })) }).replace(/</g, "\\u003c")}</script>` : ""}
 </head>
 <body>
 <header><div class="wrap">
-<a class="logo" href="/"><img src="/logo.png" alt="${NAMA}" height="32"></a>
-<nav><a href="/">Artikel</a><a href="/tentang">Tentang</a><a href="${INDUK}">Jual Beli</a></nav>
+<a class="logo" href="/"><img src="/logo.png" alt="${NAMA}" height="32">${C.label ? `<span>${C.label}</span>` : ""}</a>
+<nav>${MENU.map(([k, n]) => k === KUNCI ? `<a href="/" aria-current="page">${n}</a>` : `<a href="https://${k}.rodapedia.com">${n}</a>`).join("")}<a href="/tentang">Tentang</a><a href="${INDUK}">Jual Beli</a></nav>
 </div></header>
 <main class="wrap">
 ${isi}
@@ -82,8 +121,7 @@ for (const f of readdirSync("artikel").filter(f => /^[a-z0-9-]+\.html$/.test(f))
   const tulis = teks(/<meta\s+name=["']kategori["']\s+content=["']([^"']*)/i.exec(mentah)?.[1]).toLowerCase();
   // Kategori dari Gemini; kalau kosong atau asing, ditebak dari judul
   const kategori = KATEGORI.find(k => k.toLowerCase() === tulis)
-    || (/beli|bekas|harga|kredit/i.test(judul) ? "Tips Beli" : /sparepart|aki|ban\b|oli|busi|kampas/i.test(judul) ? "Sparepart"
-    : /motor/i.test(judul) ? "Motor" : /mobil/i.test(judul) ? "Mobil" : "Perawatan");
+    || C.tebak(judul);
   const judulTab = teks(/<title>([\s\S]*?)<\/title>/i.exec(mentah)?.[1]) || judul;
   daftar.push({ f, slug, judul, judulTab, deskripsi, nomor, kategori, isi });
 }
@@ -92,7 +130,7 @@ daftar.sort((a, b) => b.nomor - a.nomor);
 // Link internal otomatis: hanya ke artikel yang benar-benar ada
 const UMUM = new Set(("cara tips panduan jitu mudah memilih pilih mengecek cek periksa merawat perawatan mengatasi mengenal kondisi " +
   "sebelum setelah saat ketika agar untuk yang dan atau di ke dari pada dengan berkualitas terbaik benar aman perjalanan jauh musim apa " +
-  "kapan kenapa mengapa bagaimana anda tanda ciri penyebab harus perlu bisa").split(" "));
+  "kapan kenapa mengapa bagaimana anda tanda ciri penyebab harus perlu bisa" + C.umum).split(" "));
 function frasa(a) {
   const hasil = [];
   let deret = [];
@@ -155,20 +193,20 @@ const terisi = KATEGORI.filter(k => daftar.some(a => a.kategori === k));
 const menu = terisi.length ? `<p class="kategori">${terisi.map(k => `<a href="/${slugKat(k)}">${k}</a>`).join("")}</p>` : "";
 for (const k of terisi) {
   writeFileSync(`public/${slugKat(k)}.html`, halaman({ judul: `Artikel ${k}`, path: "/" + slugKat(k), remah: [[k, "/" + slugKat(k)]],
-    deskripsi: `Kumpulan panduan ${k.toLowerCase()} dari Blog Rodapedia untuk pemilik kendaraan di Indonesia.`,
+    deskripsi: `Kumpulan ${C.jenis} ${k.toLowerCase()} dari ${NAMA} untuk pemilik kendaraan di Indonesia.`,
     isi: `<h1>Artikel ${k}</h1>\n${menu}\n${kartu(daftar.filter(a => a.kategori === k))}` }));
 }
 writeFileSync("public/index.html", halaman({ judul: `${NAMA}: ${SLOGAN}`,
-  deskripsi: "Panduan praktis membeli, merawat, dan menjual motor, mobil, serta sparepart untuk pemilik kendaraan di Indonesia.",
+  deskripsi: C.deskripsi,
   path: "/", isi: `<h1>${SLOGAN}</h1>\n${menu}\n${daftar.length ? kartu(daftar) : "<p>Artikel pertama segera terbit.</p>"}` }));
 
 writeFileSync("public/tentang.html", halaman({ judul: `Tentang ${NAMA}`, path: "/tentang",
-  deskripsi: "Tentang Blog Rodapedia dan cara artikelnya dibuat.",
-  isi: `<h1>Tentang kami</h1><p>${NAMA} adalah blog pendukung <a href="${INDUK}">Rodapedia.com</a>, situs jual beli kendaraan dan sparepart.</p><p>Artikel di blog ini disusun secara otomatis dengan bantuan AI dan tidak selalu diperiksa sebelum terbit. Gunakan sebagai panduan umum. Untuk urusan rem, mesin, dan kelistrikan, periksakan kendaraan ke bengkel dan ikuti buku manual.</p><p>Untuk menghubungi kami atau melaporkan kekeliruan, kunjungi <a href="${INDUK}">Rodapedia.com</a>.</p>` }));
+  deskripsi: `Tentang ${NAMA} dan cara artikelnya dibuat.`,
+  isi: `<h1>Tentang kami</h1><p>${NAMA} adalah ${C.pendukung} <a href="${INDUK}">Rodapedia.com</a>, situs jual beli kendaraan dan sparepart.</p><p>Artikel ${C.diSini} disusun secara otomatis dengan bantuan AI dan tidak selalu diperiksa sebelum terbit. ${C.peringatan}</p><p>Untuk menghubungi kami atau melaporkan kekeliruan, kunjungi <a href="${INDUK}">Rodapedia.com</a>.</p>` }));
 
 writeFileSync("public/privasi.html", halaman({ judul: `Kebijakan Privasi ${NAMA}`, path: "/privasi",
-  deskripsi: "Kebijakan privasi Blog Rodapedia.",
-  isi: `<h1>Kebijakan privasi</h1><p>Blog ini tidak menyediakan akun atau formulir dan tidak meminta data pribadi Anda.</p><p>Web ini dihosting di Cloudflare, yang dapat mencatat data teknis seperti alamat IP untuk keamanan dan penyajian halaman.</p><p>Jika nanti memakai iklan atau alat statistik, halaman ini akan diperbarui.</p>` }));
+  deskripsi: `Kebijakan privasi ${NAMA}.`,
+  isi: `<h1>Kebijakan privasi</h1><p>${C.ini} tidak menyediakan akun atau formulir dan tidak meminta data pribadi Anda.</p><p>Web ini dihosting di Cloudflare, yang dapat mencatat data teknis seperti alamat IP untuk keamanan dan penyajian halaman.</p><p>Jika nanti memakai iklan atau alat statistik, halaman ini akan diperbarui.</p>` }));
 
 writeFileSync("public/404.html", halaman({ judul: "Halaman tidak ditemukan", path: "/404", index: false,
   deskripsi: "Halaman tidak ditemukan.", isi: `<h1>Halaman tidak ditemukan</h1><p><a href="/">Kembali ke daftar artikel</a></p>` }));
