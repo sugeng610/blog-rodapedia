@@ -85,14 +85,14 @@ ${index ? `<link rel="canonical" href="${url}">` : '<meta name="robots" content=
 <meta property="og:url" content="${url}">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="stylesheet" href="/style.css">
-<style>nav{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center}nav a{margin:0}nav a[aria-current]{color:#fbbf24;font-weight:700}@media(max-width:420px){nav{gap:2px 10px}nav a{font-size:.85rem}}</style>
+<style>nav{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:center}nav a{margin:0}nav a[aria-current]{color:#fbbf24;font-weight:700}@media(max-width:420px){nav{gap:2px 10px}nav a{font-size:.85rem}}[hidden]{display:none!important}.bar{display:flex;flex-wrap:wrap;gap:0 12px;align-items:flex-start;margin:0 0 16px}.bar .kategori{margin:0}.kategori a[aria-current]{background:#c2410c;border-color:#c2410c;color:#fff}.cari{flex:1 1 150px;min-width:150px;margin:0 0 8px}.cari input{box-sizing:border-box;width:100%;height:41px;padding:0 16px;border:1px solid #d1d5db;border-radius:999px;font:inherit;font-size:.95rem;background:#fff;color:inherit}.info{color:#4b5563;margin:0 0 12px}</style>
 <script type="application/ld+json">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
 ${remah ? `<script type="application/ld+json">${JSON.stringify({ "@context": "https://schema.org", "@type": "BreadcrumbList",
   itemListElement: [["Beranda", "/"], ...remah].map(([name, u], i) => ({ "@type": "ListItem", position: i + 1, name, item: SITE + u })) }).replace(/</g, "\\u003c")}</script>` : ""}
 </head>
 <body>
 <header><div class="wrap">
-<a class="logo" href="/"><img src="/logo.png" alt="${NAMA}" height="32">${C.label ? `<span>${C.label}</span>` : ""}</a>
+<a class="logo" href="/"><img src="/logo.png" alt="${NAMA}" width="177" height="32" fetchpriority="high">${C.label ? `<span>${C.label}</span>` : ""}</a>
 <nav>${MENU.map(([k, n]) => k === KUNCI ? `<a href="/" aria-current="page">${n}</a>` : `<a href="https://${k}.rodapedia.com">${n}</a>`).join("")}<a href="/tentang">Tentang</a><a href="${INDUK}">Jual Beli</a></nav>
 </div></header>
 <main class="wrap">
@@ -190,15 +190,81 @@ for (const a of daftar) {
 
 const kartu = l => `<ul class="daftar">\n${l.map(a => `<li><a href="/${a.slug}"><h2>${esc(a.judul)}</h2><p>${esc(a.deskripsi)}</p></a></li>`).join("\n")}\n</ul>`;
 const terisi = KATEGORI.filter(k => daftar.some(a => a.kategori === k));
-const menu = terisi.length ? `<p class="kategori">${terisi.map(k => `<a href="/${slugKat(k)}">${k}</a>`).join("")}</p>` : "";
+
+// Chip "Semua" + kategori + kotak cari. aktif = nama kategori, atau null untuk "Semua"
+const bar = aktif => !terisi.length ? "" : `<div class="bar"><p class="kategori">` +
+  `<a href="/"${aktif === null ? ' aria-current="page"' : ""}>Semua</a>` +
+  terisi.map(k => `<a href="/${slugKat(k)}"${k === aktif ? ' aria-current="page"' : ""}>${k}</a>`).join("") + `</p>` +
+  `<form class="cari" role="search" action="/" method="get"><input type="search" id="q" name="q" placeholder="Cari artikel…" aria-label="Cari artikel" autocomplete="off" enterkeyhint="search"></form></div>`;
+
+// Indeks pencarian: judul, deskripsi, subjudul, dan 30 kata paling sering di isi artikel
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const polos = s => s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const STOP = new Set(("dan yang di ke dari untuk pada dengan atau ini itu adalah juga karena sebagai dalam akan bisa lebih tidak saat agar jika harus " +
+  "serta oleh sudah para secara setiap hal antara dapat yaitu sebuah seperti namun hingga sangat maka kamu sebelum setelah ketika lalu masih " +
+  "banyak beberapa semua sering tetapi bahwa dua tiga satu kita kami mereka dia nya lain lainnya tersebut membuat menjadi memiliki melakukan").split(" "));
+function kunci(isi) {
+  const hitung = new Map();
+  for (const w of norm(polos(isi)).split(/[^a-z0-9]+/)) {
+    if (w.length < 3 || STOP.has(w) || UMUM.has(w) || /^\d+$/.test(w)) continue;
+    hitung.set(w, (hitung.get(w) || 0) + 1);
+  }
+  return [...hitung].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 30).map(x => x[0]).join(" ");
+}
+writeFileSync("public/cari.json", JSON.stringify(daftar.map(a => ({
+  u: "/" + a.slug, j: a.judul, d: a.deskripsi, k: a.kategori, n: a.nomor,
+  h: [...a.isi.matchAll(/<h[23][^>]*>([\s\S]*?)<\/h[23]>/gi)].map(m => polos(m[1])).join(" "), w: kunci(a.isi) }))));
+
+const SKRIP_CARI = String.raw`(function(){
+var q=document.getElementById('q'),a=document.getElementById('daftar'),h=document.getElementById('hasil');
+if(!q||!a||!h)return;
+var data=null,muat=null,SUF=['nya','an','kan','i','lah','kah'];
+function norm(s){return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');}
+function kata(s){return norm(s).split(/[^a-z0-9]+/).filter(Boolean);}
+function cocok(ws,t){for(var i=0;i<ws.length;i++){var w=ws[i];if(w===t)return true;if(w.indexOf(t)===0){if(t.length>=4)return true;if(SUF.indexOf(w.slice(t.length))>-1)return true;}}return false;}
+function siap(){
+  if(data)return Promise.resolve();
+  if(!muat)muat=fetch('/cari.json').then(function(r){return r.json();}).then(function(d){
+    d.forEach(function(x){x.a=kata(x.j);x.b=kata(x.d+' '+x.h);x.c=kata(x.w);});data=d;
+  }).catch(function(){muat=null;throw 0;});
+  return muat;
+}
+function pesan(teks){h.textContent='';var p=document.createElement('p');p.className='info';p.textContent=teks;h.appendChild(p);return p;}
+function cari(){
+  var s=q.value.trim(),t=kata(s);
+  if(!t.length){h.hidden=true;a.hidden=false;return;}
+  siap().then(function(){
+    if(q.value.trim()!==s)return;
+    var res=[];
+    data.forEach(function(x){var sk=0;for(var i=0;i<t.length;i++){var v=cocok(x.a,t[i])?3:cocok(x.b,t[i])?2:cocok(x.c,t[i])?1:0;if(!v){sk=0;break;}sk+=v;}if(sk)res.push([sk,x]);});
+    res.sort(function(m,n){return n[0]-m[0]||n[1].n-m[1].n;});
+    var p=pesan(res.length?res.length+' artikel untuk "'+s+'"':'Tidak ada artikel untuk "'+s+'".');
+    if(res.length){
+      var ul=document.createElement('ul');ul.className='daftar';
+      res.forEach(function(r){var x=r[1],li=document.createElement('li'),l=document.createElement('a'),e=document.createElement('h2'),d=document.createElement('p');
+        l.href=x.u;e.textContent=x.j;d.textContent=x.d;l.appendChild(e);l.appendChild(d);li.appendChild(l);ul.appendChild(li);});
+      h.appendChild(ul);
+    }else{
+      var l2=document.createElement('a');l2.href='/';l2.textContent=' Lihat semua artikel';p.appendChild(l2);
+    }
+    a.hidden=true;h.hidden=false;
+  }).catch(function(){pesan('Pencarian belum bisa dipakai. Muat ulang halaman.');a.hidden=true;h.hidden=false;});
+}
+q.addEventListener('input',cari);
+q.addEventListener('focus',function(){siap().catch(function(){});});
+if(q.form)q.form.addEventListener('submit',function(e){e.preventDefault();cari();});
+var m=/[?&]q=([^&]*)/.exec(location.search);
+if(m){try{q.value=decodeURIComponent(m[1].replace(/\+/g,' '));cari();}catch(e){}}
+})();`;
+const daftarHtml = l => `<div id="daftar">${kartu(l)}</div><div id="hasil" hidden></div><script>${SKRIP_CARI}</script>`;
 for (const k of terisi) {
   writeFileSync(`public/${slugKat(k)}.html`, halaman({ judul: `Artikel ${k}`, path: "/" + slugKat(k), remah: [[k, "/" + slugKat(k)]],
     deskripsi: `Kumpulan ${C.jenis} ${k.toLowerCase()} dari ${NAMA} untuk pemilik kendaraan di Indonesia.`,
-    isi: `<h1>Artikel ${k}</h1>\n${menu}\n${kartu(daftar.filter(a => a.kategori === k))}` }));
+    isi: `<h1>Artikel ${k}</h1>\n${bar(k)}\n${daftarHtml(daftar.filter(a => a.kategori === k))}` }));
 }
 writeFileSync("public/index.html", halaman({ judul: `${NAMA}: ${SLOGAN}`,
   deskripsi: C.deskripsi,
-  path: "/", isi: `<h1>${SLOGAN}</h1>\n${menu}\n${daftar.length ? kartu(daftar) : "<p>Artikel pertama segera terbit.</p>"}` }));
+  path: "/", isi: `<h1>${SLOGAN}</h1>\n${bar(null)}\n${daftar.length ? daftarHtml(daftar) : "<p>Artikel pertama segera terbit.</p>"}` }));
 
 writeFileSync("public/tentang.html", halaman({ judul: `Tentang ${NAMA}`, path: "/tentang",
   deskripsi: `Tentang ${NAMA} dan cara artikelnya dibuat.`,
