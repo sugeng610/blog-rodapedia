@@ -34,7 +34,7 @@ const SITUS = {
     tebak: j => /motor|vespa|skuter/i.test(j) ? "Motor" : /mobil/i.test(j) ? "Mobil" : /merek|pabrik/i.test(j) ? "Merek" : "Teknologi",
   },
 };
-const MENU = [["blog", "Blog"], ["adumekanik", "Adu Mekanik"], ["sejarah", "Sejarah"]];
+const MENU = [["blog", "Blog"], ["adumekanik", "Adu Mekanik"], ["adumodif", "Adu Modif"], ["sejarah", "Sejarah"]];
 const proyek = /^\s*name\s*=\s*"([^"]+)"/m.exec(readFileSync("wrangler.toml", "utf8"))?.[1] || "";
 const KUNCI = Object.keys(SITUS).find(k => proyek.startsWith(k));
 if (!KUNCI) throw new Error(`Nama proyek "${proyek}" di wrangler.toml tidak dikenali. Harus diawali blog, adumekanik, atau sejarah.`);
