@@ -140,6 +140,80 @@ for (const f of readdirSync("artikel").filter(f => /^[a-z0-9-]+\.html$/.test(f))
 }
 daftar.sort((a, b) => b.nomor - a.nomor);
 
+// Foto otomatis untuk artikel yang belum punya foto (artikel lama, atau Pexels gagal saat artikel dibuat).
+// Butuh variabel build PEXELS_KEY di Cloudflare. Tanpa itu, langkah ini dilewati dan artikel tetap tayang tanpa foto.
+// Kata cari ditebak dari judul; foto dipilih dari 15 hasil teratas dengan urutan tetap per artikel, jadi tidak berubah-ubah.
+const ATURAN = [
+  [/kampas|pengereman|\brem\b|\babs\b/, "brake pads", "motorcycle brake disc"],
+  [/\boli\b|pelumas/, "car engine oil", "motorcycle engine oil"],
+  [/\bban\b|tubeless|pneumatik/, "car tires", "motorcycle tire"],
+  [/\baki\b/, "car battery", "motorcycle battery"],
+  [/filter udara/, "car air filter"],
+  [/\bcat\b|kilap|wax|poles/, "car wax polishing"],
+  [/interior|kabin/, "car interior cleaning"],
+  [/lelang/, "used car auction", "motorcycle auction"],
+  [/kaki-kaki|suspensi|shock/, "car suspension"],
+  [/spare ?part|suku cadang/, "car spare parts", "motorcycle spare parts"],
+  [/harga jual|menjual|jual motor/, "car dealership", "motorcycle dealership"],
+  [/bekas|inspeksi|membeli/, "used car inspection", "used motorcycle"],
+  [/vespa|skuter/, "vintage scooter"],
+  [/\b(?:beat|mio)\b|matic|matik/, "scooter street"],
+  [/avanza|xpander|kijang|mpv|keluarga/, "family minivan"],
+  [/cvt|transmisi|\bdct\b|\bamt\b/, "automatic gearbox"],
+  [/turbo/, "turbocharger engine"],
+  [/\bv8\b/, "v8 engine"],
+  [/rotary|wankel/, "rotary engine"],
+  [/karburator|injeksi|\befi\b/, "vintage carburetor"],
+  [/radiator|pendingin/, "car radiator"],
+  [/silinder|blok mesin/, "engine cylinder block"],
+  [/2-tak|2 tak|dua tak/, "two stroke motorcycle"],
+  [/becak|roda tiga/, "tuk tuk street"],
+  [/beetle|volkswagen/, "vintage beetle car"],
+  [/lamborghini|ferrari|alfa romeo/, "classic sports car"],
+  [/norton|klasik/, "classic motorcycle"],
+  [/mobil listrik|listrik/, "electric car charging"],
+  [/kolonial|hindia|nusantara|timor|nasional|model t|\bford\b|corolla|toyota/, "vintage car street"],
+  [/mesin/, "car engine", "motorcycle engine"],
+];
+const KATEGORI_FOTO = { Motor: "motorcycle street", Mobil: "car road", Sparepart: "car spare parts", Perawatan: "car maintenance garage",
+  "Tips Beli": "car dealership", Merek: "classic car", Teknologi: "car engine" };
+const tebakKataFoto = a => {
+  const t = (a.judul + " " + a.slug.replace(/-/g, " ")).toLowerCase();
+  const motor = /motor|skuter|vespa|matic|matik|beat|mio|bebek/.test(t);
+  const cocok = ATURAN.find(([re]) => re.test(t));
+  return cocok ? (motor && cocok[2] ? cocok[2] : cocok[1]) : (KATEGORI_FOTO[a.kategori] || "car road");
+};
+const KUNCI_PEXELS = (process.env.PEXELS_KEY || "").trim();
+let otomatis = 0;
+if (KUNCI_PEXELS) {
+  const tanpa = daftar.filter(a => !a.foto);
+  const hasilCari = new Map();
+  const cariPexels = async q => {
+    if (hasilCari.has(q)) return hasilCari.get(q);
+    let hasil = [];
+    for (let t = 0; t < 3; t++) {
+      try {
+        const r = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(q)}&orientation=landscape&per_page=15`,
+          { signal: AbortSignal.timeout(20000), headers: { Authorization: KUNCI_PEXELS } });
+        if (r.ok) { hasil = ((await r.json()).photos || []).filter(p => FOTO_OK.test(p?.src?.large || "")); break; }
+        if (r.status < 500 && r.status !== 429) break;
+      } catch {}
+      await new Promise(s => setTimeout(s, 1000 * (t + 1)));
+    }
+    hasilCari.set(q, hasil);
+    return hasil;
+  };
+  for (const a of tanpa.slice(0, 120)) {
+    const daftarFoto = await cariPexels(tebakKataFoto(a));
+    if (!daftarFoto.length) continue;
+    const kode = [...a.slug].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    const p = daftarFoto[kode % daftarFoto.length];
+    a.foto = { url: p.src.large, kredit: String(p.photographer || "").slice(0, 80),
+      link: /^https:\/\/www\.pexels\.com\//.test(p.url || "") ? p.url : "https://www.pexels.com" };
+    otomatis++;
+  }
+}
+
 // Foto diunduh ke public/foto (ukuran kecil), supaya ikut tersimpan di Cloudflare.
 // Kalau unduhan gagal, foto tetap tampil lewat tautan langsung ke Pexels dan build tidak berhenti.
 const varian = (u, w, h) => /[?&]w=\d+/.test(u) && /[?&]h=\d+/.test(u)
@@ -345,4 +419,4 @@ const urls = ["/", "/tentang", "/privasi", ...terisi.map(k => "/" + slugKat(k)),
 const gambarDi = new Map(daftar.filter(a => a.foto).map(a => ["/" + a.slug, mutlak(a.foto.besar)]));
 writeFileSync("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.map(u => `<url><loc>${SITE}${u}</loc>${gambarDi.has(u) ? `<image:image><image:loc>${esc(gambarDi.get(u))}</image:loc></image:image>` : ""}</url>`).join("\n")}\n</urlset>\n`);
 writeFileSync("public/robots.txt", `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`);
-console.log(`Selesai: ${daftar.length} artikel. Foto: ${unduhan} tersimpan, ${tautan} lewat tautan Pexels, ${daftar.length - berfoto.length} tanpa foto.`);
+console.log(`Selesai: ${daftar.length} artikel. Foto: ${unduhan} tersimpan, ${tautan} lewat tautan Pexels, ${daftar.length - berfoto.length} tanpa foto. Foto otomatis dari judul: ${otomatis}.`);
